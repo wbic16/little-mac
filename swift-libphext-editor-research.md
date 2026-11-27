@@ -487,3 +487,81 @@ Each moment is an existing Mac habit landing on a phext operation with **zero ne
 4. **Donation breadth** — per-scroll Spotlight donation (§1.4) decides how much of a customer's corpus the OS index may surface; Part 3's deliberate-metadata discipline needs a concrete policy when the editor is built.
 
 *Part 4 sources (2026-11-27): Apple Bundle Programming Guide — Document Packages (LSTypeIsPackage in CFBundleDocumentTypes; NSFileWrapper document packages; package identification by extension/registration); Uniform Type Identifiers references (exported UTIs, conformance — public.data / public.composite-content / com.apple.package; UTTypeTagSpecification filename-extension binding); Spotlight importer documentation and field practice (LSItemContentTypes, kMDItemTextContent, mdimport/mdls tooling; one record per file granularity); CoreSpotlight (CSSearchableItem donation, per-item identifiers, continue-user-activity handoff; IndexedEntity per Part 3); Focus filters — WWDC22 "Meet Focus filters" and the App Intents Focus documentation (SetFocusFilterIntent, per-Focus parameters, system-run on Focus change, cold-launch current-filter reads); iCloud Drive mechanics (Sonoma-era dataless/evicted file representation, ubiquitousItemDownloadingStatus, conflict-version behavior under NSDocument/NSFileCoordinator, Optimize Mac Storage eviction); NSFileVersion / Versions browser behavior for document-based apps; Finder tags xattr (com.apple.metadata:_kMDItemUserTags) characteristics.*
+
+---
+
+# Part 5 — Android → Mac mini: photos in real time, iCloud from a Pixel (EE 1158)
+
+*Brief for Will (2026-11-27). Setup: Pixel 10 Pro XL (Android) in Will's pocket; the 16 GB Mac mini at home, signed into his personal Apple Account, on the tailnet. Wants, from the phone, in real time: (1) shoot llama photos and have them land on the mini and flow onward to iCloud Photos, where the family sees them; (2) browse iCloud from the phone. Research only — nothing installed.*
+
+## 0. The reframe that decides everything
+
+**The phone never needs to talk to iCloud Photos. The mini is the bridge.** iCloud Photos upload from a non-Apple device has exactly one door: the iCloud.com web upload (§1.1) — real, but a manual, browser-bound chore. Every other path in this brief therefore aims at a different target: get the photo *onto the mini*, into a watched folder, and let the mini's own Photos app import it and sync it to iCloud Photos natively, under Will's account, the same way any Mac photo arrives. That leg — mini → iCloud Photos — is Apple's home turf and needs no research. The whole comparison below is about the phone → mini leg, judged on three axes: **taps from shutter to mini**, **works off-LAN (over Tailscale) or only at home**, and **automatic vs manual**.
+
+## 1. Existing paths, no new code
+
+### 1.1 iCloud.com in Chrome on the Pixel — the browse answer, a weak upload answer
+- **Browsing: solid.** Photos (browse/download), iCloud Drive (browse/download, upload where the web UI offers it), Mail, Notes, Contacts, Calendar, Find My all work in the mobile browser. Add-to-home-screen makes it a one-tap icon. This alone answers want (2) on day one.
+- **Upload: the honest caveat.** icloud.com/photos *does* have an Upload button that adds files to iCloud Photos proper — documented and reliable from desktop browsers. On Android's mobile layout, upload controls are inconsistently exposed; the standing workaround is Chrome's "Desktop site" toggle, and even then batches are fragile (keep Chrome foregrounded, JPEG is the safest format, large selections stall). Guides disagree because the mobile experience genuinely varies — treat phone→iCloud web upload as an occasional manual tool, not a pipeline.
+- **2FA friction:** signing in from an untrusted browser triggers two-factor approval on a trusted Apple device — which, once the mini is set up, includes the mini itself and Libby's iPad; "trust this browser" suppresses repeat prompts on the Pixel. One trap: if Advanced Data Protection is ever turned on, iCloud web access must be explicitly enabled in iCloud settings or iCloud.com goes dark.
+- **Cost:** free. **Verdict:** the day-one iCloud *browser*; never the photo pipeline.
+
+### 1.2 Taildrop (Tailscale, already on both devices) — the manual send, anywhere
+- **Flow:** Photos → Share → Tailscale → pick the mini. ~3 taps after the shutter; the file lands in the mini's Downloads (point the watched-folder import at it, or move-on-arrival with a folder action).
+- **Off-LAN: yes** — this is Taildrop's edge. It rides the tailnet from anywhere; if a direct peer path fails it relays (DERP), slower but functional. Real-time at home (direct, Wi-Fi speed); real-time-ish from the field.
+- **Cost:** free, already installed. Taildrop has historically lived behind a "Send files" feature-preview flag in the admin console — check it's on; that's a one-time setting.
+- **Verdict:** the best *manual* path, and the only zero-install one that works from outside the house.
+
+### 1.3 LocalSend — the at-home AirDrop, LAN only
+- **Flow:** Share → LocalSend → tap the mini; with "Quick Save" enabled on the mini it auto-accepts, no prompt at the receiving end. ~3 taps, Wi-Fi speed, encrypted, no account, no cloud. Free and open source (Apache-2.0), Play Store + Mac App Store.
+- **Off-LAN: no.** Discovery is LAN multicast; it does not cross the tailnet in any practical way. Irrelevant at the ranch (phone and mini share Wi-Fi) and useless from town.
+- **Verdict:** the nicest manual send *at home*; tied with Taildrop on taps, beaten on range.
+
+### 1.4 Syncthing — the zero-tap pipeline (the actual answer for llama photos)
+- **Flow:** none. Syncthing-Fork on the Pixel watches `DCIM/Camera`, set **Send Only**; Syncthing on the mini receives into the watched folder. Shoot a photo on Wi-Fi and it is on the mini in seconds-to-minutes, unprompted; the mini imports it to Photos → iCloud Photos → the family's iPhones. From the field it syncs when the phone next has a path (Syncthing works over the tailnet's addresses as well as via its own relays).
+- **The honest wrinkle:** the *official* Syncthing Android app was discontinued (final release Dec 2024; Play-publishing friction + no maintainer). The living path is **Syncthing-Fork** — community-maintained, same engine, actively released — installed from F-Droid or GitHub, *not* the stale Play listing under a similar name. That's a deliberate trust choice, and for Will it's a comfortable one (open source, inspectable, sideloaded by design). The Mac side runs the official Syncthing build, healthy and monthly.
+- **Settings that matter:** phone folder = Send Only (phone deletions never propagate to the mini); run conditions = Wi-Fi + charging optional (battery is the real cost of any always-on sync); mini folder feeds the Photos watched-folder import.
+- **Cost:** free. **Verdict:** the only option that makes "take pictures and they just show up" literally true. This is the pipeline.
+
+### 1.5 KDE Connect — good citizen, wrong job
+Clipboard, notifications, and share-sheet file sends to the mini all work, free and open source — but there is no automatic camera-folder sync, so every photo is a manual send at LocalSend's tap count without LocalSend's polish for this purpose. Worth having for phone↔mini clipboard/notifications generally; not the photo answer.
+
+### 1.6 SMB share on the mini + Android file manager — the no-new-apps fallback
+Enable File Sharing on the mini, point an Android file manager (Solid Explorer, MiXplorer, Material Files) at the share — by LAN IP at home or by tailnet IP from anywhere. Zero new software on the mini, but the most taps of any option (open app, navigate, select, copy), no automation, no auto-import trigger beyond the watched folder. A fine fallback and debugging tool; not a daily driver.
+
+### Comparison, phone → mini leg
+
+| Path | Taps from shutter | Automatic | Off-LAN (Tailscale) | Cost | Reaches iCloud Photos via |
+|---|---|---|---|---|---|
+| iCloud.com (phone browser) | many, fragile | no | yes (it's web) | free | directly, web upload only |
+| Taildrop | ~3 | no | **yes** | free | mini import |
+| LocalSend | ~3 | no (auto-accept only) | no | free | mini import |
+| **Syncthing-Fork** | **0** | **yes** | yes (tailnet/relay) | free | mini import |
+| KDE Connect | ~4 | no | no (LAN) | free | mini import |
+| SMB + file manager | ~6+ | no | yes (tailnet IP) | free/cheap | mini import |
+
+## 2. The custom Android app — what it would actually add
+
+**Shape:** a share target named "Send to Mini" (appears in every app's share sheet) + a background upload queue (WorkManager) that POSTs over the tailnet to a tiny receiver on the mini — a small launchd service that writes arrivals into the watched folder *or*, in phext terms, files them as scrolls/references in the node's inbox. Plus a home screen that is mostly shortcuts: buttons that open iCloud Photos / Drive in a Chrome Custom Tab.
+
+**What it adds over §1:** one tap instead of three (share target pinned, no device picking — there's only ever one destination); a real queue with retry when the field signal drops (Taildrop/LocalSend are fire-and-forget); and a phext-native destination (arrival *as a scroll*, not a file in Downloads) — which no off-the-shelf tool will ever do.
+
+**What it does not add:** iCloud browsing. An embedded WebView of iCloud.com fights Apple's 2FA/session handling and would need to hold session state for his personal account — fragile and a credential-handling smell. The honest in-app version is links out to the browser, which is §1.1 with a nicer door. And it does not beat Syncthing at its own game: automatic beats one-tap, and Syncthing is already automatic.
+
+**Cost sketch:** deliberately small — share target + upload queue + status screen on Android, ~100 lines of receiver on the mini. Days of work, not weeks, for a competent build; Will's stack (Rust core, Kotlin shell) fits. **Distribution:** sideload the APK — personal use, no Play review, no $25 developer account needed; if the siblings ever wanted it, Play's closed/internal track or plain APK sharing both work. Per standing rule, the deliverable ends in `.apk`.
+
+**Verdict:** for photos alone, it does **not** earn its build — Syncthing-Fork + Taildrop cover the want tonight. It earns its build later, when it stops being a photo app and becomes the **phext capture client**: share anything — photo, link, text — from the Pixel and have it land in the Exocortex as an addressed scroll. That's a Nova-Fox-on-ramp-shaped feature no existing tool substitutes for.
+
+## 3. Recommendation by horizon
+
+**Day one (tonight, alongside the mini setup):**
+1. **Syncthing-Fork (F-Droid) on the Pixel ↔ Syncthing on the mini**, camera folder Send Only → mini watched folder → Photos auto-import → iCloud Photos. The llama pipeline, zero taps.
+2. **Taildrop** confirmed on (feature flag check) — the manual send from anywhere, for everything that isn't a camera photo.
+3. **iCloud.com home-screen shortcut** on the Pixel — the browse answer for want (2), 2FA trusted-browser prompt accepted once.
+4. LocalSend installed on both as the at-home manual alternative (optional, two minutes, occasionally the fastest hand-off in the room).
+
+**Later:**
+- Build the custom app **only** as the phext capture client (§2) — share-to-scroll from Android — when the editor/node work reaches the point where phone capture into phext is the bottleneck. Judge it then on phext value, never on photo transfer.
+- Revisit nothing else: the Syncthing + Taildrop + iCloud.com trio has no paid tier, no account beyond what Will already has, and no component whose discontinuation would break the pipeline overnight (worst case, Syncthing-Fork is replaceable by BasicSync or the receiver half of the custom app).
+
+*Part 5 sources (2026-11-27): Apple iCloud.com feature/web-access guidance and iCloud Photos web-upload documentation; third-party Android-on-iCloud guides (Switching to Mac, EZToolset, iTechGuides, Softorino — cross-checked where they conflict, conflicts noted in §1.1); Tailscale Taildrop documentation and field guides (share-sheet flow, feature-preview flag, DERP relay behavior); LocalSend project documentation (LAN multicast discovery, Quick Save, Apache-2.0); Syncthing project + Syncthing-Fork records (official Android app discontinued Dec 2024; Fork actively maintained via F-Droid/GitHub under new maintainership, 2025–2026); KDE Connect and macOS File Sharing/SMB documentation.*
