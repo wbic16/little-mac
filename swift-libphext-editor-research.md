@@ -92,7 +92,133 @@ The 9-part coordinate is a *path*, and macOS already has three native path idiom
 
 ---
 
+# Part 3 — Apple LLM stack, Siri, OS integration, and the three-horizon game plan
+
+EE ~1152 · 2026-11-27 · Research only — nothing enrolled, purchased, or built.
+Status key: **SHIPPED** = available to users/developers today (2026-11-27) · **BETA/PREVIEW** = buildable now, not shippable to customers · **ANNOUNCED** = Apple has said it, no developer access yet.
+
+The landscape moved under this question in the last three months, so the dates matter: macOS 26 "Tahoe" shipped fall 2025; macOS 27 shipped 2026-09-14 with the rebuilt "Siri AI"; and on **2026-11-03 Apple opened a Siri AI Developer Preview** in the 27.3 betas. The mini will land in the macOS 27 world — plan against 27, treat 26 as the floor only if Will rules the wider deployment base (open question 2 above).
+
+## 1. Apple's own LLM stack
+
+### Foundation Models framework — the on-device model (SHIPPED, macOS 26+)
+
+- **What it is:** a Swift framework giving any app direct access to Apple's on-device ~3B-parameter system language model — the same model behind Apple Intelligence. Zero bytes added to the app binary; inference is **free, offline, and private** — no API key, no cloud bill, no per-token cost, ever.
+- **Capabilities:** text generation, summarization, extraction, classification/tagging, guided generation (structured Swift output via `@Generable` — no brittle string parsing), tool calling from inside a session (Apple's TN3193 advises 3–5 tools per session to keep schemas small in context), streaming. On macOS 27 the rebuilt system model adds **vision input** (images in prompts) and better instruction following/tool calling.
+- **The hard limit — context:** **4,096 tokens** on macOS 26 (input + output share the budget; `model.contextSize` reports it). On macOS 27, newer devices report **8,192**. Design consequence for phext: the on-device model is a *per-scroll* intelligence — tag this scroll, summarize this scroll, extract entities from this scroll — never a whole-phext reasoner. That fits the architecture in Part 2 almost suspiciously well: one scroll per view, one scroll per prompt.
+- **Rate limits:** on macOS, foreground app use is effectively not rate-limited; background execution can be rate-limited/throttled by the system (catch the error, retry later). No quality degradation — a request runs or it doesn't.
+- **Requirements:** Apple Silicon (M1+ — the mini qualifies on any configuration), macOS 26+, Apple Intelligence enabled by the user in Settings. **No Developer Program enrollment needed** to build and run with it on your own machines — a free Apple Account + Xcode suffices for development signing. Enrollment is only for distribution (see §3).
+- **Guardrails:** Apple's acceptable-use requirements for the framework apply to apps using it; the system model's built-in guardrails can refuse categories of content — an app does not control them.
+
+### Private Cloud Compute — Apple's big model, opened to third parties (SHIPPED macOS 27, but GATED)
+
+This changed in September 2026 and is the single biggest new fact in this report:
+
+- From **iOS/macOS 27.0**, third-party apps can call Apple's server model (AFM 3 Cloud — the model behind Apple Intelligence's heavy features) through the *same* Foundation Models API: swap `SystemLanguageModel` for `PrivateCloudComputeLanguageModel()`. **32,768-token context**, reasoning levels, no API keys, no auth plumbing, prompts not stored.
+- **The gate:** PCC requires a **managed entitlement** (`com.apple.developer.private-cloud-compute`) that Apple assigns — not self-serve. Eligibility as published: the developer must be enrolled in the **App Store Small Business Program** and have **fewer than 2 million first-time App Store downloads** across the account. Eligible developers pay **no cloud cost**; end users get a daily quota (higher with iCloud+).
+- **Failure mode to design around:** calling PCC without the entitlement is a *fatal error* on first request in a signed app — availability checks are mandatory, and a non-entitled build target is the safe development shape.
+- **For Will:** a brand-new developer account with zero downloads is squarely in the eligible class — but the entitlement is Apple's to grant, on Apple's timeline. Treat PCC as a Christmas-horizon *application*, not a day-one dependency. Everything in the day-one/week plans below works without it.
+
+### The framework opens outward (SHIPPED macOS 27)
+
+WWDC26 rebuilt Foundation Models around a public **`LanguageModel` protocol**: the system model, PCC, **Core AI** models (Neural Engine), **MLX models** (`MLXLanguageModel`), and third-party provider packages (Anthropic and Google publish Swift packages bringing Claude/Gemini into the same session API) all sit behind one session abstraction, with Dynamic Profiles for routing steps of an agentic flow between models. Practical meaning: the editor's "ask the model" layer can be written once against `LanguageModelSession` and pointed at on-device → PCC → local MLX Qwen → cloud Claude by configuration. That is the paved path wearing Apple clothes.
+
+### MLX + MLX-LM — the local open-model lane (SHIPPED, independent of Apple Intelligence)
+
+- Apple's own MLX framework + `mlx-lm` run open models (Qwen, DeepSeek distills, Llama, Gemma) on the GPU via unified memory. This is Will's local-AI paved path on the mini, and it needs **nothing from Apple** — no enrollment, no entitlement, no Apple Intelligence toggle.
+- Performance shape (2026 field benchmarks): MLX decode runs ~20–87% ahead of llama.cpp below ~14B parameters; the gap collapses at 27B+ where both hit the memory-bandwidth ceiling. Ollama 0.19+ ships an MLX backend but it only activates at 32 GB+ RAM.
+- **The 16 GB reality of this specific mini:** unified memory is shared with the OS and apps. Comfortable working set: 4B–9B models at 4-bit (Qwen3.5-4B class runs ~130–160 tok/s in MLX serving benchmarks on 16 GB machines), 14B 4-bit is the practical ceiling, 27B+ is swap territory — don't. DeepSeek exposure on this box = R1 distills (8B/14B), not the full MoE models.
+- **llama.cpp remains the baseline** and the comparison harness's control group (it is what the ranch 780M nodes and lilly's 4080 run) — same GGUF, same prompts, three substrates. MLX is the Mac-native lane measured against it, per the node's charter.
+
+### Core ML / Core AI / Neural Engine
+
+For custom non-LLM models (embeddings, classifiers, the editor's auto-categorization if it ever goes custom) Core ML/Core AI on the Neural Engine is the route; as of macOS 27, Core AI models can also be wrapped as a `LanguageModel` and join the session routing above. Not a v1 need — the on-device LLM does scroll tagging natively — but the door is open and ungated.
+
+### Writing Tools (SHIPPED — and free for this editor)
+
+Apple Intelligence's Writing Tools (proofread, rewrite, summarize selected text) integrate **automatically** into standard `NSTextView` on TextKit 2 — zero code. The Part 2 architecture (NSTextView per scroll) inherits a system-grade AI writing surface on day one of the editor existing at all. Custom engines would have to implement `NSWritingToolsCoordinator`; another point for the boring-native choice.
+
+## 2. Siri integration — what is real, what is preview, what is never
+
+### The timeline, stated precisely
+
+- **Classic Siri + App Shortcuts (SHIPPED, macOS 13–26):** apps expose App Intents; users invoke them by fixed App Shortcut phrases ("Add a scroll in Phext Editor") or via Shortcuts. SiriKit (the old domain-based system) is legacy — maintained for existing domains, not the path for new work.
+- **Siri AI (SHIPPED to users 2026-09-14, with iOS/macOS 27):** the rebuilt conversational Siri with personal context and onscreen awareness exists on end-user machines *now*. But until this month, third-party apps reached it only where a task fit Apple's pre-defined assistant schemas/domains.
+- **Siri AI Developer Preview (BETA — opened 2026-11-03, macOS 27.3 beta):** any developer can now plug an app's *own custom actions* into Siri AI via App Intents: annotate an intent as a Siri tool (`@AppIntent(.tool)`), donate content to the Spotlight index Siri AI searches, and ship **App Skills** — `SKILL.md` files (name, ≤1,024-char description, ≤10,000-char body) that teach Siri AI how to chain an app's actions into one experience. Siri AI can then use personal context and onscreen awareness against your app's actions.
+- **The gates on the preview:** development-signed builds and **internal TestFlight only**. External TestFlight: no. **App Store submission for Siri AI features opens spring 2027**; Apple's terms/usage policies for Siri AI experiences are **not yet published**. No new entitlement or program membership is required to build against the preview. Siri AI requires an Apple Intelligence device in a supported language; unavailable in the EU on iOS/iPadOS/watchOS.
+
+### Can an app route Siri to its own LLM/agent? **No.**
+
+There is no API — announced or shipped — for replacing Siri's brain, intercepting arbitrary Siri requests, or having Siri delegate open-ended conversation to a third-party model. Apple's own ChatGPT integration is a first-party partnership, not a developer surface. What an app *can* do:
+
+1. **Expose actions** (App Intents) that Siri invokes — including actions whose implementation calls the app's own agent/LLM stack (local MLX, the phext SQ backend, a cloud model). Siri is the trigger; the app's agent does the thinking after the handoff. This is the entire game, and for the Exocortex it's enough: "file this under the Nova Fox feedback" → intent → editor files the scroll via `PhextDocument`.
+2. **Expose content** (App Entities + Spotlight indexing) so Siri AI's personal-context search can find scrolls by meaning, not just title.
+3. **Teach compositions** (App Skills, preview) so multi-step requests chain intents.
+
+### Shortcuts is the practical bridge (SHIPPED, ungated, day-one)
+
+Everything App Intents exposes also appears in the Shortcuts app, and Shortcuts itself can call arbitrary REST endpoints ("Get Contents of URL" with POST + JSON body + headers). That means **the phext SQ REST API is voice/automation-reachable before any app exists**: a Shortcut that POSTs to `/api/v2/insert` on the tailnet SQ host is a working "dictate a scroll into the exocortex" pipeline with zero Swift. This is the fastest honest Siri-adjacent win available.
+
+## 3. OS integration options & hurdles
+
+| Surface | What it buys the Exocortex | Hurdles |
+|---|---|---|
+| **App Intents / App Shortcuts** | Siri phrases, Shortcuts actions, Spotlight actions, widgets/Controls — one definition, all surfaces | None beyond writing the intents. Assistant schemas (domain-shaped intents) get richer Siri behavior where a domain fits |
+| **Spotlight indexing** (`IndexedEntity`, CSSearchableIndex) | Scrolls findable from ⌘-space by title/content; feeds Siri AI personal context on 27 | Index is on-device; content donated is content the OS can surface — index titles/metadata deliberately |
+| **Widgets / Controls** | Glanceable exocortex state (open loops, today's scrolls) | WidgetKit sandbox: no direct arbitrary file/network gymnastics; read through the app group / shared store |
+| **Share extension** | "Send to exocortex" from any app | Sandboxed extension; hands data to the host app |
+| **Quick Look / Finder extensions** | Phext files preview as rendered scrolls in Finder | QL extension is a natural home for the read-only pure-Swift subset from Part 1 — with its conformance-corpus caveat |
+| **Menu bar app** | Always-on node presence, SQ/agent status, one-click capture | None for direct distribution; App Store menu-bar apps face the usual sandbox |
+| **Background agents (launchd / SMAppService)** | The node itself: SQ hosting, sync, agent loops, always-on inference server | **The big fork:** launchd agents and helper tools are natural for **Developer ID / direct distribution**; the **Mac App Store sandbox effectively forbids** the general shape (arbitrary subprocess spawning, daemons, unrestricted file access). An exocortical *node* wants to be a direct-distribution app |
+| **Accessibility API** (driving other apps, global input) | Agent acting across the desktop | TCC permission granted per-app by the user in Settings; not available to sandboxed App Store apps in any useful form; expect scrutiny — another vote for direct distribution |
+| **ScreenCaptureKit** | Screen-aware agent context | Per-app TCC screen-recording permission; user-granted, revocable |
+| **Tailscale + SSH + Screen Sharing** | Penelope's management plane for the node (already the plan) | Remote Login toggle; nothing Apple-gated |
+
+### Distribution & policy hurdles, plainly
+
+- **Developer Program: $99/yr.** Individual enrollment (Will personally): Apple Account with 2FA, legal name, typically **24–48 h** approval, no D‑U‑N‑S. Organization enrollment (Phext, Inc. as seller name): D‑U‑N‑S + verification, **days to ~2 weeks**. This choice (whose name is the seller) is Will's to make and gates everything below — start it first.
+- **Notarization (direct distribution):** Developer ID signing + Apple's automated notarization scan — minutes per build, no human review, **no sandbox requirement**. This is the lane that permits launchd agents, Accessibility, localhost services, and an agent that actually does things.
+- **App Store review (only if the Store is wanted):** sandbox mandatory; plus the rule that now names this exact product category — **Guideline 5.1.2(i), updated 2025-11-13:** an app must *clearly disclose where personal data will be shared with third parties, **including with third-party AI**, and obtain explicit permission before doing so*. An editor whose agent can send scrolls to Claude/Grok/etc. must surface that consent explicitly, per destination. Local-only processing (on-device model, PCC, local MLX) avoids the third-party-AI disclosure entirely — one more reason the local-first paved path is the right default. Apple's Foundation Models acceptable-use requirements also bind App Store apps using that framework.
+- **Siri AI shipping gate (restated):** preview builds only until App Store submission opens **spring 2027**, terms unpublished. Anything Siri-AI-shaped in the Christmas plan is therefore a *build-and-test* deliverable, never a shipped-to-customers one.
+
+## 4. The game plan by horizon
+
+Assumptions carried in: setup evening is 2026-11-27/28 with Penelope driving (Tailscale, SSH, Screen Sharing per the standing plan); Xcode installed from the App Store (free, large download — start it first); SQ reachable on the tailnet from the hub as it is today.
+
+### DAY ONE — the setup evening (2026-11-27/28)
+
+1. **Start the two slow clocks immediately:** Xcode download, and the Developer Program enrollment decision + submission (Individual = 24–48 h; the $99 is Will's spend, the seller-name choice is Will's call — flag, don't assume).
+2. **Local model live:** `mlx-lm` installed; Qwen3.5-4B-class 4-bit model served on localhost; llama.cpp built with Metal as the baseline; first A/B numbers against the ranch harness (same prompts as the 780M/4080 runs). Proves the node as an inference peer before any app exists.
+3. **Shortcuts → SQ bridge:** a macOS Shortcut ("Dictate scroll" / "File this text") POSTing to the SQ `/api/v2/insert` REST endpoint over Tailscale; a second Shortcut reading a scroll back via `/api/v2/select` and speaking/displaying it. This is the day-one "Siri, talk to my exocortex" — honest label: it's Shortcuts + classic Siri phrases, not Siri AI.
+4. **Hello-world App Intents app:** one Swift app with two intents (Insert Scroll, Find Scroll) wired to the same SQ REST endpoints, exposed as App Shortcuts with fixed phrases; runs under development signing. Proves the intent → phext path end-to-end on the mini itself.
+5. **Foundation Models smoke test:** a throwaway target calling `LanguageModelSession` against the on-device model to tag a pasted scroll (guided generation into a small `@Generable` struct). Confirms Apple Intelligence is enabled and the framework answers on this hardware. No PCC — entitlement not yet requested, code must not touch it (fatal-error trap).
+
+### ONE WEEK — by Crazy Wisdom (2026-12-04)
+
+Sequencing note: this week competes with the Crazy Wisdom recording (Dec 4) and the Nova Fox launch push — the list is sized as the *focused* ceiling, and items are ordered so each stands alone if the week gets cut.
+
+1. **UniFFI audit scroll + verdict** (the Part 1 prerequisite): ashfall-style audit of UniFFI + cargo-swift; verdict decides UniFFI vs swift-bridge. Everything editor-shaped waits on this or routes around it via REST.
+2. **Editor alpha (REST-backed):** NSDocument shell + NSTextView/TextKit 2, one scroll per view, backed by SQ REST (not the bridge) so the alpha is not blocked on item 1 — sidebar outline + breadcrumb + ⌘K jump per Part 2. **Writing Tools works in it for free** the moment it renders text.
+3. **Foundation Models assist in the editor:** "tag this scroll" / "summarize" actions calling the on-device model with guided generation; results written back as scroll metadata through the same insert/update path the UI uses. 4K context is a non-issue at one-scroll-per-prompt.
+4. **Shortcuts suite:** the day-one pair grown into a small library (capture, file-under, read-back, search) published as shared Shortcuts; App Shortcuts phrases in the alpha app mirror them.
+5. **PCC entitlement application filed** (Small Business Program enrollment + entitlement request) — starts Apple's clock; approval timing is Apple's, so this is a filing milestone, not a capability milestone.
+6. **Home-automation hooks, honest scope:** the mini *controls* the Home app and runs Shortcuts automations, but **a Mac cannot be a HomeKit home hub** — that role needs an Apple TV or HomePod Will doesn't currently own. Week-one deliverable is Shortcuts-level integration only; the hub-hardware question is flagged for Will, not solved around.
+
+### BY CHRISTMAS — 2026-12-25
+
+1. **Editor beta on TestFlight** (internal testers incl. Libby's iPad if Will answers open question 5 that way): UniFFI-bridged libphext as the document core (if the audit passed; otherwise REST/local-file hybrid and the bridge slips to January), zoom navigation complete, agent auto-categorization via on-device model + local MLX for heavier passes.
+2. **Model routing by Dynamic Profile:** editor intelligence written once against `LanguageModelSession`, routed on-device → local MLX (Qwen/DeepSeek distills for long or private work) → PCC *if the entitlement has landed* → cloud providers only behind the explicit per-destination consent the 5.1.2(i) rule demands.
+3. **Siri AI preview build (build-and-test only):** the editor's intents annotated as Siri tools + a first App Skill (`SKILL.md`) chaining capture → categorize → file, running on the 27.3 beta under development signing/internal TestFlight. Label it exactly that — **customers cannot receive this until spring 2027 at Apple's gate, not ours.**
+4. **Notarized direct-distribution build** of the node tooling (menu-bar presence + launchd agent for SQ/agent loops) — the shape the App Store sandbox forbids, shipped the lane that permits it.
+5. **The comparison verdict:** a month of mini-as-node data (inference A/B vs 16 GB AMD nodes, editor dogfooding, ecosystem friction log) written up as the evidence base for Will's 2027 cluster spend — Mac lane vs AMD lane, from measurement, per the node's founding charter.
+
+**Standing flags across all horizons:** PCC entitlement timing is Apple's; Siri AI customer shipping is spring 2027 at Apple's gate with terms unpublished; HomeKit hub capability needs hardware not currently owned; the deployment-floor ruling (macOS 27-only vs 26 floor — open question 2) changes how much of §1–2 is available to *customers* (Siri AI preview and PCC are 27-only surfaces) though not to Will's own node, which can run 27.3 betas freely.
+
+---
+
 *Sources consulted (2026-11-27): UniFFI production/packaging write-ups and the WeaveFFI bridge comparison (UniFFI 0.32.x, pre-1.0, Firefox-proven; swift-bridge Swift-only, 0.1.x); Apple WWDC TextKit sessions (TextKit 2 viewport architecture; WWDC26 code-editor example); TextKit 1-vs-2 field analyses (viewport-driven layout, estimated height, TK1 fallback traps); CotEditor architecture (Swift, NSTextView subclass, NSDocument pattern, tree-sitter hybrid highlighting); CodeEdit / CodeEditTextView (custom TextKit-free engine); STTextView (TextKit 2 component); Zed/GPUI and Ghostty cited as the custom-Core-Text + GPU-atlas contrast class.*
+
+*Part 3 sources (2026-11-27): Apple Developer News 2026-11-03 ("Siri AI is now open to all developers" — 27.3 Developer Preview, App Store submission spring); WWDC26 Foundation Models sessions + lab Q&A notes (4,096-token on-device context on OS 26 / 8,192 on newer OS 27 devices, PCC 32K, LanguageModel protocol, Dynamic Profiles, macOS foreground rate-limit posture); Apple AFM 3 Cloud model documentation form (2026-09-23 — PCC distribution via Foundation Models with managed entitlement); PCC developer field guides (Small Business Program + <2M first-time downloads eligibility, `com.apple.developer.private-cloud-compute`, fatal-error-on-unentitled-call reports); shipped-SDK Foundation Models references (macOS 26+, Apple Silicon, availability gating); Writing Tools adoption analyses (free in NSTextView/TextKit 2, NSWritingToolsCoordinator for custom engines); App Intents documentation and field guides (App Shortcuts, IndexedEntity/Spotlight, assistant schemas, SiriKit legacy status); App Review Guideline 5.1.2(i) as updated 2025-11-13 (third-party-AI disclosure + explicit permission — TechCrunch/TechRepublic coverage); Apple Developer Program enrollment help (individual 2FA/legal name, organization D‑U‑N‑S, $99/yr) and practitioner signing guides (individual approval ~24–48 h, org days–2 weeks, Developer ID + notarization flow); MLX/MLX-LM 2026 benchmark field reports (MLX vs llama.cpp decode deltas <14B, Ollama MLX backend 32 GB+ gate, 16 GB model-class data points).*
 
 ---
 
