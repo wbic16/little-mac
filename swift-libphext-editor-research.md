@@ -310,3 +310,60 @@ Win on **substrate and sovereignty**, concede **polish, sync maturity, and colla
 ---
 
 *Part 2 sources consulted (2026-11-27): Apple Support — home hub setup (hubs are HomePod/HomePod mini/HomeView/Apple TV only; Matter requires a hub; Thread accessories require a Thread-enabled hub or border router) and the February 10, 2026 retirement of the old Apple Home architecture; Apple Developer — Foundation Models framework (on-device model, guided generation, tool calling; WWDC26 LanguageModel protocol spanning PCC 32K context, Core AI, MLX, and Anthropic/Google partner packages; `fm` CLI; Small Business Program PCC access); Apple Support Shortcuts guide — Get Contents of URL REST actions (GET/POST/PUT/PATCH/DELETE); macOS automation references (launchd scheduling/WatchPaths, AppleScript/JXA, `shortcuts run` CLI); Homebridge (open-source Node bridge, 2.0 Matter bridging, always-on host requirement, child bridges); MLX benchmarks and Ollama's March 2026 switch to MLX on Apple Silicon; M5 Neural Accelerators MLX research; MacPaw ANE inference research (Core AI); Apple Support Continuity requirements (AirPlay to Mac / Handoff / Universal Clipboard on Mac mini 2020+); 2026 note-app comparisons (Apple Notes capture speed and Apple Intelligence features, Obsidian 1.13 local Markdown + Bases + pricing, Notion pricing/AI tiers and silo characteristics, Bear/Craft/Logseq/Roam positioning).*
+
+---
+
+# Part 4 — Apple Developer Program: Individual vs Organization (Phext, Inc.)
+
+*Researched 2026-11-27 (EE ~1155) from Apple's enrollment, account, Small Business Program, app-transfer, and Private Cloud Compute documentation. Facts are Apple's where cited; inferences and general legal/tax framing are marked. This is not legal or tax advice.*
+
+**The one-line answer: enroll Phext, Inc. as an Organization.** The fee is identical ($99/yr either way), the capabilities Will needs (Developer ID notarization, TestFlight) are identical either way, and everything that differs — seller name, team structure, account survivability, who owns the apps — favors the corporation he already has. The only cost is a slower start: days to ~2 weeks of verification instead of ~24–48 hours. That clock should start tonight, in parallel with everything else.
+
+## 1. Seller name — the visible difference
+
+- **Individual:** your *personal legal name* is the seller on the App Store, on receipts, everywhere. No alias, no DBA, no company name — Apple explicitly forbids entering one, and changing your Apple Account name later does **not** change the seller name.
+- **Organization:** the legal entity name is the seller — *"Seller: Phext, Inc."* — on every listing and receipt.
+- **Can you change your mind later? Yes.** Apple has a supported migration from Individual to Organization membership: the requester must be the founder/cofounder, provides the org's D-U-N-S Number, and Apple may ask for business documents. Apps, ratings, reviews, and IAP carry over; the seller name updates to the entity; new paid agreements and banking/tax details are executed under the company. So Individual-now is not a trap — but migration is a second verification pass you can simply skip by enrolling the org first.
+
+## 2. Enrollment requirements and timeline
+
+- **Individual:** Apple Account with 2FA, legal age of majority, legal name, address (no P.O. boxes), identity verification. Commonly ~24–48 h *(timeline is widely reported, not an Apple guarantee — marked uncertain)*.
+- **Organization:** everything above, plus four gates:
+  1. **Legal entity status** — must be a real legal entity that can contract with Apple; DBAs, fictitious names, trade names, and branches are rejected. Phext, Inc. qualifies by construction.
+  2. **D-U-N-S Number** — the nine-digit Dun & Bradstreet identifier Apple uses to verify identity, entity status, and address. Free for Apple purposes via Apple's lookup/request flow during enrollment. **Check first:** companies acquire D-U-N-S numbers incidentally (credit, vendor, or government dealings) without knowing it, so Phext, Inc. may already have one — the lookup is the first step, before requesting a new one. If a new number must be issued, Apple guidance is to allow up to ~5 business days, plus propagation time before Apple's systems recognize it.
+  3. **Binding authority** — the enroller becomes Account Holder and must be owner/founder or otherwise authorized to bind the entity. Will, as sole shareholder, is the cleanest possible case.
+  4. **Work email on the company domain + a public, functional website on that domain.** (phext.io / phext.tech surfaces satisfy the shape of this; the email must be on the org's domain.)
+  - Apple may additionally request notarized business documents. Total realistic window: **days to ~2 weeks**, dominated by D-U-N-S if one must be created.
+
+## 3. Money
+
+- **Fee: $99/yr for both.** Confirmed on Apple's enrollment page — no price difference.
+- **Where the money lands:** payouts, tax forms, and the Paid Apps agreement sit with the *enrollee*. Individual → income is Will's personally (his tax ID, his bank account). Organization → income is Phext, Inc.'s (corporate EIN, corporate account). *(General mechanics, not tax advice.)* For a company whose whole model is "revenue grows the Exocortex," corporate receipts keep the books, the cluster spend, and the mission in one entity from the first dollar.
+- **Small Business Program (15% vs 30%):** applies to **both** account types — it is expressly "intended for small businesses and individual developers." Eligibility: ≤ $1M in total proceeds (across all Associated Developer Accounts) in the prior calendar year, and not exceeding $1M in the current year; new developers qualify. Enrollment type confers no advantage or penalty.
+- **Private Cloud Compute entitlement:** also **the same for both**. Apple's three conditions: enrolled in the Small Business Program, fewer than 2M first-time App Store downloads across the account's apps, and the managed PCC entitlement (`com.apple.developer.private-cloud-compute`) assigned by Apple. A fresh Phext, Inc. account is squarely eligible on the same terms as a fresh individual account. (Caveat from Part 3 stands: crossing 2M downloads or leaving SBP starts a 6-month migration clock off PCC.)
+
+## 4. Team and access — the structural difference
+
+- **Organization:** built for a team. Multiple members with role-based access (Admin, Developer, App Manager, and the App Store Connect role set), and — decisive for a company meant to outlive any one login — the **Account Holder role can be transferred to another employee** with binding authority through a documented process.
+- **Individual:** a single-person membership. It is Will, personally, full stop. Account Holder transfers for individuals are, in Apple's words, "granted on a limited basis and require assistance from Apple." For a 0-degree company targeting 2,500 people by 2033, an asset the company cannot cleanly hand over is a defect, not a detail.
+
+## 5. Liability, IP, and exit
+
+- **Who publishes is who contracts.** Apps under an Organization account are the corporation's products: agreements, revenue, and (as a matter of general corporate law, not Apple policy — marked as general framing) liability sit with Phext, Inc. rather than with Will personally. Under Individual, all of it is Will personally.
+- **The "Phext" name:** the Organization seller name puts "Phext, Inc." on every listing from day one, which is brand-consistent, but neither enrollment type is trademark protection — a USPTO trademark filing for "Phext" is a separate act, worth doing on its own track regardless of this choice.
+- **App transfer exists but is a poor substitute for starting right.** Apps can be transferred between developer accounts with ratings, reviews, users, and bundle ID intact — but only if the app has at least one released version, nothing is in review or pre-order, IAP product IDs don't collide with the recipient's, and TestFlight data/testers and Xcode Cloud data are removed first. An unreleased app **cannot** be transferred at all. Starting under Phext, Inc. avoids ever needing this.
+
+## 6. Specific to Will's actual plan — does he even need Organization?
+
+- **Free editor via Developer ID notarization (outside the App Store):** notarization and Developer ID certificates are available to **both** account types identically. Enrollment type changes nothing here.
+- **TestFlight:** both types, identically.
+- **Nova Fox via Gumroad:** entirely outside Apple's system; enrollment type is irrelevant to it. (What the Developer account buys the Nova Fox plan is the editor's distribution and the PCC/Siri surfaces, not the game sale.)
+- **Conclusion for the plan:** nothing in the technical roadmap *requires* Organization. The case is not capability — it is that the seller name, the team structure, the transferable Account Holder, and the corporate receipts are all things Will will want within the first year, each is free at enrollment time, and each costs a migration or a workaround if deferred.
+
+## Recommendation
+
+**Enroll Phext, Inc. as an Organization, tonight, in this order:** (1) run Apple's D-U-N-S lookup for Phext, Inc. — if none exists, request one free through Apple's flow (this is the long pole, up to ~5 business days plus propagation); (2) confirm a work email on the company domain and a live company website; (3) submit the Organization enrollment as founder/Account Holder. In parallel, nothing waits: Xcode, MLX, Shortcuts→SQ, and Foundation Models development need **no** enrollment at all, and TestFlight/notarization only need the membership active by the time the editor is ready to distribute — which the one-week plan already assumes.
+
+*Uncertainties marked: exact enrollment turnaround times are reported experience, not Apple commitments; whether Phext, Inc. already holds a D-U-N-S number is unknowable until the lookup is run; tax treatment summary is mechanics only.*
+
+*Part 4 sources consulted (2026-11-27): Apple Developer — Program Enrollment help (individual vs organization requirements, seller name, D-U-N-S), Enrolling in the Apple Developer Program (legal entity, binding authority, work email, website, $99/yr), Updating your account information (Individual→Organization migration, Account Holder transfer rules), App Store Small Business Program page (15%, $1M proceeds, PCC note), Private Cloud Compute developer page (SBP + <2M first-time downloads + assigned entitlement; 6-month migration on loss of eligibility), App Store Connect Help — App transfer criteria.*
