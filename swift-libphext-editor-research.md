@@ -367,3 +367,123 @@ Win on **substrate and sovereignty**, concede **polish, sync maturity, and colla
 *Uncertainties marked: exact enrollment turnaround times are reported experience, not Apple commitments; whether Phext, Inc. already holds a D-U-N-S number is unknowable until the lookup is run; tax treatment summary is mechanics only.*
 
 *Part 4 sources consulted (2026-11-27): Apple Developer — Program Enrollment help (individual vs organization requirements, seller name, D-U-N-S), Enrolling in the Apple Developer Program (legal entity, binding authority, work email, website, $99/yr), Updating your account information (Individual→Organization migration, Account Holder transfer rules), App Store Small Business Program page (15%, $1M proceeds, PCC note), Private Cloud Compute developer page (SBP + <2M first-time downloads + assigned entitlement; 6-month migration on loss of eligibility), App Store Connect Help — App transfer criteria.*
+
+---
+
+# Part 4 — Phext as a Mac-native file format: the multiversal bundle
+
+EE ~1155 · 2026-11-27 · Design/research only — nothing built, nothing registered.
+Will's direction: Apple already thinks in *applications inside a file* (bundles/packages). Register phext as a file format macOS understands — one file you drop all your stuff into, and phext organizes it. Because phext is multiversal, that one file holds everything across time *and* space: programs, notes, and content addressable by dimension — programs reachable only in one realm/"timezone," content that surfaces only in certain volumes. Goal: it should feel like the Mac was built for phext.
+
+Honesty key used throughout: **REAL** = public API, shippable · **WORKAROUND** = achievable, but indirect or fragile · **NOT POSSIBLE** = no public API / blocked by the platform — named, not smoothed over.
+
+---
+
+## 1. The file-format mechanics
+
+### 1.1 Registering the type: UTI + document type
+
+Registration lives in the editor app's `Info.plist`; Launch Services learns the type when the app first appears. Two declarations:
+
+- **Exported UTI** (`UTExportedTypeDeclarations`, or the Swift `UTType(exportedAs:)` shape): a reverse-DNS identifier (proposed: `io.phext.phext`), a tag specification binding it to the `phext` filename extension, and a **conformance declaration** — this is where the flat-file-vs-package decision is made (§1.2):
+  - Flat file: conforms to `public.data` + `public.composite-content` (a single file containing structured content — the same shelf plain-text-with-structure formats sit on).
+  - Package: additionally conforms to `com.apple.package`.
+- **Document type** (`CFBundleDocumentTypes`): name ("Phext"), the UTI, `CFBundleTypeRole = Editor`, `LSHandlerRank = Owner` (we are the format's owner, not an alternate viewer), and `NSDocumentClass` pointing at the editor's document class. `Owner` rank is what makes double-click, Open With defaults, Quick Look routing, and Spotlight attribution land on us instead of a generic text editor.
+
+With those two declarations, every macOS surface that dispatches on type — Finder, Launch Services, Quick Look, Spotlight, Share, drag-and-drop — can see phext as a first-class citizen. None of this requires Apple's permission, an entitlement, or the Developer Program; it ships inside the app bundle.
+
+### 1.2 The one real fork: flat file vs package
+
+Phext doctrine is unambiguous: **a phext is one flat text file** — byte semantics defined by libphext, diffable, greppable, hashable, servable by SQ as-is. macOS offers a seductive alternative: a **document package** — a directory with the `.phext` extension and `LSTypeIsPackage = true` in the document type, which Finder presents as a single opaque item (the .app / .rtfd / .pages shape). The user sees one box either way. Underneath, the trade is real:
+
+| Axis | Flat file (doctrine) | Package (directory in a trench coat) |
+|---|---|---|
+| Format integrity | The file *is* the phext. SHA-256 of the file = identity of the corpus; SQ serves it unchanged; git stores it natively | The phext becomes one member file among sidecars; "the document" is a tree — hashing, serving, and versioning all need a manifest convention on top |
+| What fits inside | Text only. Binaries (images, PDFs, programs) enter as encoded scrolls (base64) or stay outside as references | Anything, natively: media, attachments, even embedded apps — this is the package's one genuine superpower |
+| iCloud sync granularity | Whole-file: every edit re-syncs the file (§1.5) | Per-member: small changes move small bytes |
+| Failure modes | Boring: a file is present or it isn't | Partial states: members evicted/dataless independently, a package can arrive torn (phext present, attachments placeholders), Finder shows one item whose insides are half-downloaded |
+| Portability | Perfect — a phext is a phext on Linux, in SQ, in git, everywhere | macOS/iOS-only illusion; outside Apple platforms it's visibly a folder, and every other phext tool needs a packing convention |
+| Finder feel | One item, custom icon, opens in the editor | Identical — one item, custom icon, opens in the editor; "Show Package Contents" is the only visible difference |
+
+**Recommendation: flat file. No fork.** The package's superpower (native binary members) is the one thing phext deliberately refuses — attachments in phext are scrolls or references, by design, and the ranch/SQ/git ecosystem all assume one file. The "one box you drop everything into" experience Will wants is delivered by the *editor and the type registration*, not by the on-disk shape: to the user, `household.phext` is one icon, one double-click, one thing to AirDrop — and inside it, coordinates do the organizing a package's folders would have done, across eleven dimensions instead of a folder tree's two. If a future need for rich embedded media ever outweighs doctrine, the escape hatch is a *companion* package (the .phext plus a sibling attachments package), never converting the phext itself.
+
+One refinement that costs nothing: register a second exported UTI for a **phext scroll export** (a single scroll dragged out of the editor — see §3) conforming to `public.plain-text`, so scrolls that leave the file degrade gracefully into text every app understands.
+
+### 1.3 Quick Look & thumbnails
+
+- **Quick Look preview extension** (`QLPreviewingController`, app-extension target declaring the phext UTI): pressing Space in Finder renders the phext without opening the editor. The right render is the Part 2 zoom idiom at rest: title, outline of top coordinate levels, and the most-recently-touched scrolls as readable pages. **REAL.** This is also the sanctioned home for the read-only pure-Swift parser subset from Part 1 (extensions are memory-capped and short-lived; a coarse read-only parse is exactly their shape — with the conformance-corpus caveat standing).
+- **Thumbnail extension** (`QLThumbnailProvider`): the file's Finder icon becomes a miniature of its first/cover scroll instead of a generic document glyph. **REAL**, cheap, and disproportionately responsible for "this format belongs here" feel — it's how .pages/.keynote icons read as content, not files.
+
+### 1.4 Spotlight: two routes, and only one of them knows what a scroll is
+
+- **Route A — the classic importer (.mdimporter).** A Spotlight importer bundle declares `LSItemContentTypes` = the phext UTI and, per file, returns attributes — above all `kMDItemTextContent`, the full text Spotlight indexes. **REAL and still supported**, but coarse: Spotlight's unit is the *file*. A 40,000-scroll phext becomes **one** search record whose text happens to contain everything; a hit opens the file, not the scroll. Indexing cost also scales badly — every save re-imports the whole corpus.
+- **Route B — CoreSpotlight donation (the per-scroll route).** The editor donates `CSSearchableItem`s — **one per scroll** — with the scroll's title, text, and a unique identifier encoding file + coordinate, plus (on macOS 27) `IndexedEntity` App Entities so Siri AI's personal-context search can reason over them (Part 3). Selecting a result relaunches the editor *at that scroll* via the continue-user-activity handoff. **REAL**, and this is the route that makes ⌘-space a phext navigation surface rather than a file finder. Discipline from Part 3 stands: donate titles/metadata and text deliberately — donated content is content the OS can surface outside the app.
+- **Division of labor:** ship the importer too, but minimal — it makes phext *text* findable on machines/folders the editor hasn't opened (and covers files in plain Finder folders). Donation is the primary, per-scroll path for every phext the editor has touched. Finder **Smart Folders** then work as saved Spotlight queries over either route — a user-built "all phexts touched this week" shelf, free from the OS.
+
+### 1.5 iCloud Drive: where the flat file pays and where it costs
+
+- **Single flat file:** iCloud syncs the file as a unit. Honest cost: phexts get large (Will's run to hundreds of MB), edits are frequent, and whole-file re-upload on change is the naive path — in practice iCloud Drive does delta-aware upload for many workloads, but it is not a documented guarantee for arbitrary formats, so the design assumption must be *worst case: big file, frequent saves, real bandwidth*. Mitigations are all in our control: NSDocument autosave coalescing, and the fact that the *customer's* phexts (notes-scale, KB–low-MB) are nowhere near Will's corpus scale. Eviction ("Optimize Mac Storage") can make a phext dataless — present in Finder, content in the cloud — which the editor must handle as a first-class state (request download, show progress), never as a corrupt file.
+- **Conflicts:** two devices editing one phext → iCloud keeps conflict versions; NSDocument surfaces this natively (the user picks / merges). Phext has an edge here no folder-of-files format has: a conflict between two phexts is *mergeable by coordinate* — scrolls are addressable, so a merge tool can union two versions scroll-by-scroll instead of declaring a winner per file. That merge is editor work, not OS magic — label: **WORKAROUND (ours to build, genuinely feasible because of the format)**.
+- **Packages would sync per-member** (smaller deltas) at the price of torn states (§1.2) — one more reason the flat file plus coordinate-merge is the better system, not just the doctrinal one.
+- **Versions:** NSDocument + `NSFileVersion` gives every phext the **Versions browser** — the Time Machine-style starfield UI for stepping back through the document's own history — on local and iCloud volumes alike, free. This is the OS handing us the *time* dimension's interface (§2).
+
+### 1.6 Finder tags vs coordinates — not competitors
+
+Finder tags are xattrs (`com.apple.metadata:_kMDItemUserTags`): a flat, user-applied folksonomy, per-*file*, weakly synced, with no hierarchy and no semantics. Coordinates are structured, hierarchical, per-*scroll*, and live inside the file. They don't compete; they project:
+
+- **Outbound projection (REAL, app behavior):** the editor can stamp a phext file's Finder tags from its top-level structure (e.g. a phext whose library level is "Nova Fox" carries the matching tag) so Finder-level habits (tag sidebar, tag search) keep working.
+- **Inbound (WORKAROUND):** a tag applied in Finder can be treated by the editor as an inbox signal — "user tagged this phext *Urgent*" → surfaced in the sidebar. One-directional and advisory; tags must never become a second source of truth beside coordinates.
+
+---
+
+## 2. Multiversal leverage, mapped to the Mac — honestly labeled
+
+Phext's nine-part coordinate spans series / shelf / book / collection / volume / library-class dimensions — a space of *realms*, not folders. The mappings below are the design surface. Each is labeled.
+
+| Phext dimension / idea | Mac-native mapping | Label |
+|---|---|---|
+| Library / volume levels | **Outline sidebar realms** — the top coordinate levels render as the editor's source-list sections (Part 2), and as separate *windows*: one window per volume is just NSDocument window management | **REAL** |
+| A realm per desktop | Binding a volume to a Mission Control **Space** so "the Nova Fox desktop" and "the household desktop" are literally different desktops | **NOT POSSIBLE** — no public API lets an app create, assign, or switch Spaces. **Workaround:** per-volume windows + the editor's own Mission-Control-style overview grid (Part 2) gives the *feel* inside the app; the OS desktop stays the user's |
+| Content scoped to a realm surfaces by context | **Focus filters** (`SetFocusFilterIntent`): the user binds a Focus (Work, Personal, Writing) to a volume/realm; when the Focus is on, the editor opens into that realm and search/donation scope follows it. The OS literally runs our intent on every Focus change | **REAL** — the single most "Mac was built for this" API in the brief |
+| …by time of day / schedule | Focus modes are schedulable by time and location by the *user* in Settings, and Shortcuts automations trigger on time/arrival — realm surfacing rides those triggers | **REAL** (as composition of Focus filters + Shortcuts; the scheduling UI is Apple's, the realm binding is ours) |
+| …by location | The editor (or a Shortcut) checks coarse location and foregrounds the matching realm — e.g. the ranch realm surfaces at the ranch | **REAL** as app behavior with the user's location permission; no OS feature does it *for* us |
+| Time: the file across its own history | **Versions browser** (§1.5): scrub a phext's past in the Time Machine UI. Plus the format's own move: history as *more phext* — prior states addressable in the temporal dimensions, browsable with the same zoom gestures as space | **REAL** (Versions) + **REAL as app behavior** (in-file temporal browsing) — together they make "across time" a navigation gesture, not a backup chore |
+| Capture into the file from anywhere | **Shortcuts / Siri drop-in** (Part 3): dictate, share, or shortcut any content → SQ/insert at a coordinate. On the customer path this targets the local file via App Intents | **REAL** |
+| Drag any file *into* a phext, at a coordinate | Drop targets in the editor accept files/text/images from Finder and other apps (`NSItemProvider`); the drop *point* — a sidebar realm, an open scroll, the overview grid — selects the destination coordinate. Text-native payloads become scrolls directly; images/PDFs become scrolls by reference + thumbnail metadata, or encoded scrolls if the user chooses | **REAL** as app behavior. Honest edge: phext is a text format — *embedding* arbitrary binaries means encoding (bloat) or references (the file must travel with its referents). The design default is reference-with-thumbnail; encode is an explicit user choice |
+| Programs stored as scrolls | A scroll holds a script/workflow's source; the phext is its library — versioned, annotated by neighboring scrolls, addressable like any note | **REAL** (storage is just text) |
+| …and *launched* from the file | The editor offers "Run" on a program-scroll: extracts to a temp location, executes via `Process`/`NSWorkspace`, output lands as a new scroll beside the source | **WORKAROUND** — real and useful, but it is the *editor* launching, with the user's click, every time. Gatekeeper/quarantine forbid the stronger magic: **NOT POSSIBLE** for Finder to treat a scroll inside a flat file as a double-clickable app, and auto-execution on open is (rightly) off the table. Inside a package, an embedded .app could be double-clicked after Show Package Contents — noted for completeness, rejected with the package (§1.2) |
+| Programs reachable only in one realm/"timezone" | Realm-scoped *surfacing + launch gating*: a program-scroll whose coordinate sits in the ranch realm is offered by the editor only when that realm is foregrounded (Focus/location/time per above); elsewhere it isn't hidden by encryption — it simply isn't in the room | **REAL** as app behavior. Label the limit plainly: this is contextual surfacing, not access control. True cryptographic realm-gating would be an encryption layer per realm — feasible future work, **not** claimed here |
+| The whole corpus as one object | One icon, one AirDrop, one drag-to-another-Mac, one Time Machine item. The multiverse travels as a single file because it *is* a single file | **REAL** — and it's the flat-file doctrine paying off in the most Mac way possible |
+
+**The pattern across the table:** everything about *addressing, surfacing, capturing, and navigating* is REAL today, because those are app + type-registration + App Intents work. The two NOT POSSIBLEs are both cases of the OS reserving a surface for itself (Spaces assignment; executable documents) — and in both cases the honest workaround lives *inside* the editor, where the zoom idiom already supplies the experience.
+
+---
+
+## 3. "The Mac was built for phext" — the moments
+
+Each moment is an existing Mac habit landing on a phext operation with **zero new concepts taught**:
+
+1. **⌘-space finds a *scroll*, not a file.** "That note about the gravity dial" → Spotlight result → Enter → the editor opens *at that scroll*. (CoreSpotlight donation, §1.4.) Every Mac user already believes search works this way; for their notes it finally does.
+2. **Spacebar previews the universe.** Select `household.phext` in Finder, tap Space: Quick Look shows the realm outline and the latest scrolls, readable, no app launch. The file presents as a *place*, not a data blob.
+3. **Drag a file onto the Dock icon; it's filed, not just opened.** Drop a PDF/screenshot/photo on the editor's Dock icon → it lands as a scroll in the Inbox realm, with the agent's suggested home shown on next open. The Dock drop — the oldest Mac gesture there is — becomes capture-into-the-multiverse.
+4. **The Share sheet grows "Add to Phext."** From Safari, Photos, Mail, anywhere: Share → Add to Phext → it's a scroll. This is the gesture Apple Notes built its capture empire on (§2B), pointed at an addressable substrate instead of a silo.
+5. **Services menu: "Send selection to Phext."** Select text in *any* app → right-click → Services → it files at the cursor's realm in the open phext (or Inbox). `NSTextView`'s Services integration is free on our side; registering as a Services *provider* makes it universal.
+6. **Double-click is the whole onboarding.** A .phext from a friend, an AirDrop, a download: double-click → the editor → you're standing in a realm with a breadcrumb and an outline, not staring at raw delimited text. `LSHandlerRank = Owner` is what makes the format's first impression *the zoom*, never the bytes.
+7. **Focus changes, the corpus changes rooms.** Work Focus on → the editor is standing in the work volume; evening Focus → household realm in front, work realms quiet. The user configured nothing in our app — they set a Focus, and `SetFocusFilterIntent` did the rest. The OS's context *is* the coordinate's top levels, worn invisibly.
+8. **Browse the file's past like Time Machine.** "What did this plan look like last Tuesday?" → Versions browser → the phext's own history in the starfield UI every Mac user has met. Time travel as a document feature, because NSDocument gives it away.
+
+(Moments 1–6 are v1-shaped; 7–8 ride the same registration and document architecture and cost little once 1–6 exist.)
+
+---
+
+## 4. What this part settles, and what it leaves for Will
+
+**Settled by design:** flat file over package (§1.2) — doctrine and sync mechanics agree; dual Spotlight strategy with per-scroll donation as primary (§1.4); tags as projection, never truth (§1.6); realm-surfacing via Focus filters as the flagship contextual mechanism (§2); programs-as-scrolls with editor-mediated launch, limits labeled (§2).
+
+**Left for Will:**
+1. **The UTI string itself** — proposed `io.phext.phext`; the identifier is permanent once files exist in the wild, so the exact string is a naming decision, and naming is Will's.
+2. **Binary payload default** — reference-with-thumbnail (recommended) vs encoded-in-scroll as the default for dragged-in media; this shapes how portable a customer's phext really is.
+3. **Realm gating: surfacing only, or encryption later?** §2 ships surfacing and labels it honestly; whether any realm ever gets true cryptographic gating is a product ruling, not a design default.
+4. **Donation breadth** — per-scroll Spotlight donation (§1.4) decides how much of a customer's corpus the OS index may surface; Part 3's deliberate-metadata discipline needs a concrete policy when the editor is built.
+
+*Part 4 sources (2026-11-27): Apple Bundle Programming Guide — Document Packages (LSTypeIsPackage in CFBundleDocumentTypes; NSFileWrapper document packages; package identification by extension/registration); Uniform Type Identifiers references (exported UTIs, conformance — public.data / public.composite-content / com.apple.package; UTTypeTagSpecification filename-extension binding); Spotlight importer documentation and field practice (LSItemContentTypes, kMDItemTextContent, mdimport/mdls tooling; one record per file granularity); CoreSpotlight (CSSearchableItem donation, per-item identifiers, continue-user-activity handoff; IndexedEntity per Part 3); Focus filters — WWDC22 "Meet Focus filters" and the App Intents Focus documentation (SetFocusFilterIntent, per-Focus parameters, system-run on Focus change, cold-launch current-filter reads); iCloud Drive mechanics (Sonoma-era dataless/evicted file representation, ubiquitousItemDownloadingStatus, conflict-version behavior under NSDocument/NSFileCoordinator, Optimize Mac Storage eviction); NSFileVersion / Versions browser behavior for document-based apps; Finder tags xattr (com.apple.metadata:_kMDItemUserTags) characteristics.*
