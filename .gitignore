@@ -1,0 +1,5 @@
+.venv/
+models/
+inbox/
+logs/
+__pycache__/
